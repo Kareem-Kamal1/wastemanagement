@@ -1,0 +1,633 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>EcoConnect - Local Storage Demo</title>
+    <!-- Tailwind CSS CDN for easy styling -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Use Inter font family -->
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            margin: 0;
+            padding: 0;
+        }
+        /* Custom CSS for Navigation Items */
+        .nav-item {
+            display: flex;
+            align-items: center;
+            width: 100%;
+            padding: 0.75rem; /* p-3 */
+            border-radius: 0.75rem; /* rounded-xl */
+            transition: background-color 0.2s, color 0.2s, font-weight 0.2s;
+            color: #4b5563; /* text-gray-600 */
+            font-weight: 500;
+            text-align: left;
+        }
+        .nav-item:hover {
+            background-color: #ecfdf5; /* hover:bg-green-50 */
+            color: #059669; /* hover:text-green-600 */
+        }
+        .nav-item-mobile {
+            transition: color 0.2s, font-weight 0.2s;
+            border-radius: 0.5rem;
+            padding: 0.5rem;
+        }
+
+    </style>
+    
+    <script type="module">
+        // --- GEMINI API Configuration ---
+        const GEMINI_API_KEY = ""; 
+        const GEMINI_MODEL = "gemini-2.5-flash-preview-09-2025";
+        const GEMINI_API_URL = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${GEMINI_API_KEY}`;
+        // --- END GEMINI API Configuration ---
+        
+        const LOCAL_STORAGE_KEY = 'ecoConnectGoals';
+        const LOCAL_STORAGE_USER_KEY = 'ecoConnectUserId';
+
+        let currentUserId = localStorage.getItem(LOCAL_STORAGE_USER_KEY) || null;
+        let recyclingGoal = { plastics: 5.0, paper: 10.0, glass: 3.0 }; 
+
+        // --- Core UI Management ---
+        const switchView = (viewId) => {
+             // Check if user is logged in (i.e., we have a userId)
+            if (!currentUserId && viewId !== 'login-screen') {
+                viewId = 'login-screen';
+            }
+
+             // Hide all content views
+            document.getElementById('login-screen').classList.add('hidden');
+            document.getElementById('main-app-screen').classList.add('hidden');
+            document.getElementById('dashboard-view').classList.add('hidden');
+            document.getElementById('waste-data-view').classList.add('hidden');
+            document.getElementById('services-view').classList.add('hidden');
+
+            const navIdPrefix = viewId.replace('-view', ''); // e.g., 'dashboard'
+
+            // 1. Reset ALL Desktop Nav Items
+            document.querySelectorAll('.nav-item').forEach(btn => {
+                btn.classList.remove('bg-green-100', 'text-green-700', 'font-bold');
+                btn.classList.add('text-gray-600', 'hover:bg-green-50');
+            });
+            
+            // 2. Reset ALL Mobile Nav Items
+            document.querySelectorAll('.nav-item-mobile').forEach(btn => {
+                btn.classList.remove('bg-green-100', 'text-green-700', 'font-bold');
+                btn.classList.add('text-gray-600', 'hover:text-green-600'); 
+            });
+
+            // 3. Highlight the target Desktop Nav Item
+            const activeDesktopBtn = document.getElementById('nav-' + navIdPrefix);
+            if (activeDesktopBtn) {
+                activeDesktopBtn.classList.remove('text-gray-600', 'hover:bg-green-50');
+                activeDesktopBtn.classList.add('bg-green-100', 'text-green-700', 'font-bold');
+            }
+
+            // 4. Highlight the target Mobile Nav Item
+            const activeMobileBtn = document.getElementById('nav-mobile-' + navIdPrefix);
+            if (activeMobileBtn) {
+                 activeMobileBtn.classList.remove('text-gray-600', 'hover:text-green-600');
+                 activeMobileBtn.classList.add('bg-green-100', 'text-green-700', 'font-bold');
+            }
+
+            const viewElement = document.getElementById(viewId);
+            if (viewElement) {
+                viewElement.classList.remove('hidden');
+                
+                // Show main app shell if navigating away from login
+                if (viewId !== 'login-screen') {
+                    document.getElementById('main-app-screen').classList.remove('hidden');
+                }
+            }
+            // Update the user ID display on the dashboard
+            const userIdDisplay = document.getElementById('user-id-display');
+            if (userIdDisplay) {
+                userIdDisplay.textContent = currentUserId || 'N/A (Logged Out)';
+            }
+        };
+
+        const setAuthError = (message) => {
+            const errorElement = document.getElementById('auth-error');
+            errorElement.textContent = message;
+            errorElement.classList.toggle('hidden', !message);
+        };
+
+        const showLoading = (isLoading, message = 'Processing...') => {
+            const button = document.getElementById('auth-submit-button');
+            if (isLoading) {
+                button.disabled = true;
+                button.innerHTML = `<svg class="animate-spin -ml-1 mr-3 h-5 w-5 text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg> ${message}`;
+            } else {
+                button.disabled = false;
+                button.innerHTML = 'Log In';
+            }
+        };
+
+        // --- LOCAL Authentication Handler (Simulated) ---
+        const handleAuthAction = async (e) => {
+            e.preventDefault();
+            const email = document.getElementById('auth-email').value.trim();
+            const password = document.getElementById('auth-password').value.trim();
+            
+            setAuthError('');
+            showLoading(true, 'Logging In...');
+
+            await new Promise(r => setTimeout(r, 800)); // Simulate network delay
+
+            // --- DUMMY CREDENTIAL CHECK: Accepts any non-empty input ---
+            if (email.length > 0 && password.length > 0) {
+                
+                // 1. Generate or retrieve unique User ID for this session
+                let userIdToUse = localStorage.getItem(LOCAL_STORAGE_USER_KEY);
+                if (!userIdToUse) {
+                    userIdToUse = crypto.randomUUID();
+                    localStorage.setItem(LOCAL_STORAGE_USER_KEY, userIdToUse);
+                }
+                currentUserId = userIdToUse;
+                
+                // 2. Initialize the session (load data)
+                await initializeAppSession(currentUserId);
+                
+                // 3. Navigate
+                showLoading(false);
+                switchView('dashboard-view');
+                
+            } else {
+                // Failed Login
+                setAuthError(`Please enter non-empty credentials.`);
+                showLoading(false);
+            } 
+        };
+
+        const handleLogout = () => {
+            currentUserId = null;
+            // Note: We leave the goal data in localStorage so it persists for the next login
+            localStorage.removeItem(LOCAL_STORAGE_USER_KEY); 
+            console.log("User logged out successfully.");
+            switchView('login-screen');
+        };
+        
+        // --- Local Storage Data Functions ---
+        
+        const loadRecyclingGoal = () => {
+            try {
+                const dataString = localStorage.getItem(LOCAL_STORAGE_KEY);
+                if (dataString) {
+                    const data = JSON.parse(dataString);
+                    // Ensure all keys are present and are numbers (optional: add type checking)
+                    if (data.plastics !== undefined && data.paper !== undefined && data.glass !== undefined) {
+                         return data;
+                    }
+                }
+            } catch (error) {
+                console.error("Error loading goals from local storage:", error);
+            }
+            // Return default goal if local storage fails or is empty/invalid
+            return { plastics: 5.0, paper: 10.0, glass: 3.0 };
+        };
+
+        const saveRecyclingGoal = (goalData) => {
+            try {
+                 // Ensure data is saved as numbers
+                const dataToSave = {
+                    plastics: parseFloat(goalData.plastics) || 0,
+                    paper: parseFloat(goalData.paper) || 0,
+                    glass: parseFloat(goalData.glass) || 0
+                };
+                localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(dataToSave));
+                recyclingGoal = dataToSave; // Update local state immediately
+                console.log("Goal saved successfully to local storage!");
+                return true;
+            } catch (error) {
+                console.error("Error saving goal:", error);
+                return false;
+            }
+        };
+
+        const renderGoalData = (data) => {
+            // Update local state and format numbers to 1 decimal place
+            recyclingGoal = data;
+
+            // Update Dashboard card
+            document.getElementById('goal-plastics').textContent = `${recyclingGoal.plastics.toFixed(1)} kg`;
+            document.getElementById('goal-paper').textContent = `${recyclingGoal.paper.toFixed(1)} kg`;
+            document.getElementById('goal-glass').textContent = `${recyclingGoal.glass.toFixed(1)} kg`;
+
+            // Pre-fill Waste Data form with current goals
+            document.getElementById('data-plastics').value = recyclingGoal.plastics.toFixed(1);
+            document.getElementById('data-paper').value = recyclingGoal.paper.toFixed(1);
+            document.getElementById('data-glass').value = recyclingGoal.glass.toFixed(1);
+            
+            const lastUpdated = new Date().toLocaleTimeString();
+            document.getElementById('goals-last-updated').textContent = `Last Synced: ${lastUpdated} (Local)`;
+        };
+
+        const handleGoalUpdate = (e) => {
+            e.preventDefault();
+            if (!currentUserId) {
+                console.error("Cannot update goal: User is not logged in.");
+                document.getElementById('save-status').innerHTML = 'Error: Not signed in.';
+                return;
+            }
+
+            const plastics = parseFloat(document.getElementById('data-plastics').value) || 0;
+            const paper = parseFloat(document.getElementById('data-paper').value) || 0;
+            const glass = parseFloat(document.getElementById('data-glass').value) || 0;
+            
+            // Validate input: ensure values are non-negative
+            if (plastics < 0 || paper < 0 || glass < 0) {
+                 document.getElementById('save-status').classList.remove('hidden');
+                 document.getElementById('save-status').innerHTML = 'Error: Goals cannot be negative.';
+                 setTimeout(() => document.getElementById('save-status').classList.add('hidden'), 3000);
+                 return;
+            }
+
+            const newGoal = { plastics, paper, glass };
+
+            document.getElementById('save-status').classList.remove('hidden');
+            document.getElementById('save-status').innerHTML = 'Saving...';
+            
+            if (saveRecyclingGoal(newGoal)) {
+                 renderGoalData(newGoal); // Re-render immediately
+                 document.getElementById('save-status').innerHTML = 'Goals saved successfully to local storage!';
+            } else {
+                 document.getElementById('save-status').innerHTML = 'Error saving goals!';
+            }
+
+            setTimeout(() => document.getElementById('save-status').classList.add('hidden'), 3000);
+        };
+        
+        // --- LLM Integration Functions (Gemini API) ---
+
+        /**
+         * Utility to call the Gemini API with exponential backoff for resilience.
+         */
+        const callGeminiApiWithRetry = async (payload, maxRetries = 5) => {
+            for (let i = 0; i < maxRetries; i++) {
+                try {
+                    const response = await fetch(GEMINI_API_URL, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(payload)
+                    });
+
+                    if (response.status === 429 && i < maxRetries - 1) {
+                        const delay = Math.pow(2, i) * 1000 + Math.random() * 1000;
+                        console.warn(`Rate limit exceeded. Retrying in ${delay / 1000}s...`);
+                        await new Promise(resolve => setTimeout(resolve, delay));
+                        continue;
+                    }
+
+                    if (!response.ok) {
+                        const errorText = await response.text();
+                        throw new Error(`API call failed with status: ${response.status}. Details: ${errorText}`);
+                    }
+                    return await response.json();
+
+                } catch (error) {
+                    console.error("Error during Gemini API fetch:", error);
+                    if (i === maxRetries - 1) throw error; 
+                    const delay = Math.pow(2, i) * 1000 + Math.random() * 1000;
+                    await new Promise(resolve => setTimeout(resolve, delay));
+                }
+            }
+            throw new Error("Gemini API call failed after maximum retries.");
+        };
+
+
+        const generateSustainableActions = async () => {
+            const btn = document.getElementById('generate-actions-btn');
+            const outputDiv = document.getElementById('actions-output');
+            const loadingDiv = document.getElementById('actions-loading');
+            const resultDiv = document.getElementById('actions-result');
+            const sourcesDiv = document.getElementById('actions-sources');
+            
+            resultDiv.innerHTML = '';
+            sourcesDiv.innerHTML = '';
+            outputDiv.classList.remove('hidden');
+            loadingDiv.classList.remove('hidden');
+            btn.disabled = true;
+
+            // Use the locally updated state for context
+            const goalContext = `Current monthly recycling goals are: Plastics: ${recyclingGoal.plastics.toFixed(1)} kg, Paper: ${recyclingGoal.paper.toFixed(1)} kg, Glass: ${recyclingGoal.glass.toFixed(1)} kg.`;
+            
+            const systemPrompt = "You are a friendly, expert Sustainability Coach. Your task is to provide three distinct, highly actionable, and modern sustainability tips, framed as short challenges, that a person can implement right now, based on their current recycling goals. The tips should be practical, focused on reducing waste or consumption in the areas (Plastics, Paper, Glass) where their goal is lowest, or suggesting an improvement in an adjacent area (e.g., composting, energy saving). Respond only with a bulleted list.";
+            const userQuery = `Given the user's goals: ${goalContext}. Generate three specific, real-world sustainability actions, using the latest information available, that relate to reducing waste or improving environmental impact in a relevant area. Format as a bulleted list.`;
+
+            const payload = {
+                contents: [{ parts: [{ text: userQuery }] }],
+                tools: [{ "google_search": {} }], // Enable Google Search for grounded advice
+                systemInstruction: { parts: [{ text: systemPrompt }] },
+            };
+
+            try {
+                const result = await callGeminiApiWithRetry(payload);
+                const candidate = result.candidates?.[0];
+
+                if (candidate && candidate.content?.parts?.[0]?.text) {
+                    const text = candidate.content.parts[0].text;
+                    let sources = [];
+                    const groundingMetadata = candidate.groundingMetadata;
+
+                    if (groundingMetadata && groundingMetadata.groundingAttributions) {
+                        sources = groundingMetadata.groundingAttributions
+                            .map(attribution => ({
+                                uri: attribution.web?.uri,
+                                title: attribution.web?.title,
+                            }))
+                            .filter(source => source.uri && source.title);
+                    }
+
+                    // Render the generated advice
+                    resultDiv.innerHTML = `<p class="text-lg font-bold text-gray-800 mb-2">Your Challenges:</p>`;
+                    
+                    // Simple conversion of markdown list to HTML list
+                    let adviceHtml = '<ul class="space-y-3 list-disc pl-5 text-gray-700">';
+                    text.split('\n').forEach(line => {
+                        // Look for markdown list markers (* or -)
+                        if (line.trim().startsWith('* ') || line.trim().startsWith('- ')) {
+                            adviceHtml += `<li class="p-2 bg-green-50 rounded-lg">${line.substring(2).trim()}</li>`;
+                        } else if (line.trim().length > 0) {
+                             // Handle cases where the response might start with non-list text
+                             adviceHtml += `<li class="p-2 bg-green-50 rounded-lg">${line.trim()}</li>`;
+                        }
+                    });
+                    adviceHtml = adviceHtml === '<ul class="space-y-3 list-disc pl-5 text-gray-700">' ? '<p class="text-red-500">Could not parse tips correctly.</p>' : adviceHtml + '</ul>';
+                    resultDiv.innerHTML += adviceHtml;
+
+
+                    // Render sources
+                    if (sources.length > 0) {
+                        sourcesDiv.innerHTML = `<span class="font-semibold text-gray-700">Sources:</span><br/>` + 
+                            sources.slice(0, 3).map((s, index) => 
+                                `<a href="${s.uri}" target="_blank" class="text-blue-500 hover:text-blue-700 underline block text-xs truncate">${index + 1}. ${s.title}</a>`
+                            ).join('');
+                    } else {
+                         sourcesDiv.innerHTML = '<span class="text-gray-400 text-xs">Advice generated based on current knowledge.</span>';
+                    }
+
+                } else {
+                    resultDiv.textContent = 'Sorry, I couldn\'t generate personalized actions right now.';
+                }
+            } catch (error) {
+                resultDiv.textContent = 'An error occurred while connecting to the AI service.';
+                console.error(error);
+            } finally {
+                loadingDiv.classList.add('hidden');
+                btn.disabled = false;
+            }
+        };
+
+        // --- Application Session Initializer ---
+
+        const initializeAppSession = async (userId) => {
+            if (!userId) {
+                console.warn("Attempted to initialize session without a user ID.");
+                return;
+            }
+            currentUserId = userId;
+            
+            // 1. Load data from local storage
+            const data = loadRecyclingGoal();
+            renderGoalData(data);
+            
+            // 2. Navigate to the main menu (Dashboard)
+            switchView('dashboard-view');
+        }
+
+        window.onload = () => {
+            // Set initial view: if we have a userId from last session, go to dashboard, otherwise login.
+            if (currentUserId) {
+                 initializeAppSession(currentUserId);
+            } else {
+                 switchView('login-screen'); 
+            }
+
+            // Form Submit Listener
+            document.getElementById('auth-form').addEventListener('submit', handleAuthAction);
+            document.getElementById('waste-data-form').addEventListener('submit', handleGoalUpdate);
+            document.getElementById('generate-actions-btn').addEventListener('click', generateSustainableActions); // LLM Button Listener
+
+            // Navigation Listeners (Desktop)
+            document.getElementById('nav-dashboard').addEventListener('click', (e) => { e.preventDefault(); switchView('dashboard-view'); });
+            document.getElementById('nav-waste-data').addEventListener('click', (e) => { e.preventDefault(); switchView('waste-data-view'); });
+            document.getElementById('nav-services').addEventListener('click', (e) => { e.preventDefault(); switchView('services-view'); });
+            document.getElementById('nav-logout').addEventListener('click', handleLogout);
+
+            // Navigation Listeners (Mobile)
+            document.getElementById('nav-mobile-dashboard').addEventListener('click', (e) => { e.preventDefault(); switchView('dashboard-view'); });
+            document.getElementById('nav-mobile-waste-data').addEventListener('click', (e) => { e.preventDefault(); switchView('waste-data-view'); });
+            document.getElementById('nav-mobile-services').addEventListener('click', (e) => { e.preventDefault(); switchView('services-view'); });
+        };
+    </script>
+</head>
+
+<body class="bg-gray-50 min-h-screen">
+    
+    <!-- LOGIN SCREEN -->
+    <div id="login-screen" class="min-h-screen flex items-center justify-center p-4">
+        <div class="bg-white p-8 sm:p-10 rounded-3xl shadow-2xl w-full max-w-md text-center border-t-4 border-green-500 transition duration-300">
+            <svg class="w-12 h-12 text-green-600 mx-auto mb-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+            <h1 id="auth-title" class="text-3xl font-extrabold text-gray-800 mb-2">Welcome to EcoConnect Demo</h1>
+            <p id="auth-subtitle" class="text-gray-500 mb-8">Enter any non-empty credentials to start the local storage demo.</p>
+
+            <form id="auth-form" class="space-y-4">
+                <div class="relative">
+                    <input type="email" id="auth-email" value="user@example.com" placeholder="Email Address (Any input works)" required
+                        class="w-full py-3 px-4 pl-10 border border-gray-300 rounded-xl focus:ring-green-500 focus:border-green-500 transition"
+                    />
+                    <svg class="w-4 h-4 absolute top-1/2 left-3 transform -translate-y-1/2 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"></path></svg>
+                </div>
+
+                <div class="relative">
+                    <input type="password" id="auth-password" value="123456" placeholder="Password (Any input works)" required
+                        class="w-full py-3 px-4 pl-10 border border-gray-300 rounded-xl focus:ring-green-500 focus:border-green-500 transition"
+                    />
+                    <svg class="w-4 h-4 absolute top-1/2 left-3 transform -translate-y-1/2 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2z"></path><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 7v1H9a3 3 0 00-3 3v2h12v-2a3 3 0 00-3-3h-2V7a2 2 0 00-4 0z"></path></svg>
+                </div>
+                
+                <div id="auth-error" class="text-sm text-red-600 bg-red-100 p-3 rounded-xl hidden" role="alert"></div>
+
+                <button type="submit" id="auth-submit-button"
+                    class="w-full py-3 px-4 bg-green-600 text-white font-bold rounded-xl shadow-lg hover:bg-green-700 transition duration-300 disabled:opacity-50 flex items-center justify-center">
+                    Log In
+                </button>
+            </form>
+        </div>
+    </div>
+    
+    <!-- MAIN APPLICATION CONTAINER (SIDEBAR & CONTENT) -->
+    <div id="main-app-screen" class="hidden min-h-screen flex flex-col lg:flex-row">
+        
+        <!-- SIDEBAR NAVIGATION (Desktop Only) -->
+        <div class="hidden lg:block w-64 bg-white shadow-xl flex-shrink-0 h-screen fixed z-10">
+            <div class="p-6 flex items-center border-b border-green-100">
+                <svg class="w-8 h-8 text-green-600 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.828 0l-4.243-4.243m10.121-.364l-4.242 4.242m-10.121 0L10.586 7.05a2 2 0 012.828 0l4.243 4.243"></path></svg>
+                <h1 class="text-xl font-bold text-gray-800">EcoConnect</h1>
+            </div>
+            <nav class="flex flex-col space-y-2 p-4 pt-8">
+                <!-- Navigation Buttons (Desktop) -->
+                <button id="nav-dashboard" class="nav-item">Dashboard</button>
+                <button id="nav-waste-data" class="nav-item">Waste Data & Goals</button>
+                <button id="nav-services" class="nav-item">Services</button>
+                <div class="border-t border-green-200 my-4"></div>
+                <button id="nav-logout" class="nav-item text-red-600 hover:bg-red-50">Log Out</button>
+            </nav>
+        </div>
+        
+        <!-- MAIN CONTENT AREA -->
+        <main class="flex-1 lg:ml-64 p-4 sm:p-8 lg:p-10 pb-20"> <!-- Added pb-20 for mobile spacing -->
+            <div class="max-w-7xl mx-auto space-y-10">
+                
+                <!-- DASHBOARD VIEW -->
+                <div id="dashboard-view" class="hidden space-y-6">
+                    <h2 class="text-3xl font-bold text-green-800 border-b pb-3">Your Sustainability Dashboard</h2>
+                    <p class="text-sm text-gray-500">Local User ID: <code id="user-id-display" class="bg-gray-200 p-1 rounded break-all">N/A</code></p>
+                    
+                    <div class="grid md:grid-cols-2 lg:grid-cols-3 gap-6">
+                        <!-- Goal Card (Dynamically updated) -->
+                        <div class="bg-white p-6 rounded-2xl shadow-lg border-t-4 border-green-500">
+                            <h3 class="text-xl font-semibold text-gray-700 mb-2">Current Goals</h3>
+                            <p class="text-sm text-gray-500 mb-4">Target monthly recycling</p>
+                            <ul class="space-y-2 text-gray-800 font-medium">
+                                <li>Plastics: <span id="goal-plastics" class="text-green-600 float-right">--</span></li>
+                                <li>Paper: <span id="goal-paper" class="text-green-600 float-right">--</span></li>
+                                <li>Glass: <span id="goal-glass" class="text-green-600 float-right">--</span></li>
+                            </ul>
+                            <p id="goals-last-updated" class="text-xs text-gray-400 mt-4 border-t pt-2">Last Synced: --</p>
+                        </div>
+                        
+                        <!-- Placeholder Cards -->
+                        <div class="bg-white p-6 rounded-2xl shadow-lg border-t-4 border-blue-500">
+                            <h3 class="text-xl font-semibold text-gray-700 mb-2">CO2 Reduction</h3>
+                            <p class="text-4xl font-extrabold text-blue-600 mt-4">1.2 Tons</p>
+                            <p class="text-sm text-gray-500 mt-4">Equivalent to planting 15 trees.</p>
+                        </div>
+                        <div class="bg-white p-6 rounded-2xl shadow-lg border-t-4 border-yellow-500">
+                            <h3 class="text-xl font-semibold text-gray-700 mb-2">Local Ranking</h3>
+                            <p class="text-4xl font-extrabold text-yellow-600 mt-4">#7</p>
+                            <p class="text-sm text-gray-500 mt-4">Keep up the great work!</p>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- WASTE DATA VIEW -->
+                <div id="waste-data-view" class="hidden space-y-6">
+                    <h2 class="text-3xl font-bold text-green-800 border-b pb-3">Log Waste Data & Set Goals</h2>
+                    <p class="text-gray-600">Input your current recycling amounts and set future targets.</p>
+
+                    <div class="bg-white p-8 rounded-2xl shadow-xl w-full max-w-lg mx-auto">
+                        <form id="waste-data-form" class="space-y-6">
+                            <h3 class="text-xl font-semibold text-gray-700">Monthly Recycling Targets (in kg)</h3>
+
+                            <div class="space-y-1">
+                                <label for="data-plastics" class="block text-sm font-medium text-gray-700">Plastics</label>
+                                <div class="relative mt-1 rounded-md shadow-sm">
+                                    <input type="number" id="data-plastics" name="plastics" min="0" step="0.1" required
+                                        class="block w-full rounded-xl border-gray-300 p-3 pr-12 focus:border-green-500 focus:ring-green-500 transition" placeholder="Enter target for plastics" />
+                                    <div class="absolute inset-y-0 right-0 flex items-center pr-3 pointer-events-none text-gray-500 sm:text-sm">kg</div>
+                                </div>
+                            </div>
+                            <div class="space-y-1">
+                                <label for="data-paper" class="block text-sm font-medium text-gray-700">Paper</label>
+                                <div class="relative mt-1 rounded-md shadow-sm">
+                                    <input type="number" id="data-paper" name="paper" min="0" step="0.1" required
+                                        class="block w-full rounded-xl border-gray-300 p-3 pr-12 focus:border-green-500 focus:ring-green-500 transition" placeholder="Enter target for paper" />
+                                    <div class="absolute inset-y-0 right-0 flex items-center pr-3 pointer-events-none text-gray-500 sm:text-sm">kg</div>
+                                </div>
+                            </div>
+                            <div class="space-y-1">
+                                <label for="data-glass" class="block text-sm font-medium text-gray-700">Glass</label>
+                                <div class="relative mt-1 rounded-md shadow-sm">
+                                    <input type="number" id="data-glass" name="glass" min="0" step="0.1" required
+                                        class="block w-full rounded-xl border-gray-300 p-3 pr-12 focus:border-green-500 focus:ring-green-500 transition" placeholder="Enter target for glass" />
+                                    <div class="absolute inset-y-0 right-0 flex items-center pr-3 pointer-events-none text-gray-500 sm:text-sm">kg</div>
+                                </div>
+                            </div>
+
+                            <button type="submit"
+                                class="w-full py-3 px-4 bg-green-600 text-white font-bold rounded-xl shadow-lg hover:bg-green-700 transition duration-300">
+                                Save Goals
+                            </button>
+                            <div id="save-status" class="text-center text-sm font-medium text-green-600 hidden mt-4"></div>
+                        </form>
+                    </div>
+                </div>
+
+                <!-- SERVICES VIEW (Includes AI Feature) -->
+                <div id="services-view" class="hidden space-y-6">
+                    <h2 class="text-3xl font-bold text-green-800 border-b pb-3">Waste Management Services</h2>
+                    <p class="text-gray-600">Access and schedule essential waste services and get personalized sustainability tips.</p>
+                    
+                    <!-- LLM Feature: Sustainable Action Generator -->
+                    <div class="bg-white p-6 rounded-2xl shadow-lg border-t-4 border-green-500 space-y-4">
+                        <h3 class="text-xl font-semibold text-gray-700 mb-2 flex items-center">
+                            ✨ Personalized Sustainability Challenges
+                        </h3>
+                        <p class="text-gray-500">
+                            Get three highly effective, real-world sustainability tips based on your current recycling goals.
+                        </p>
+                        <button id="generate-actions-btn" 
+                            class="py-2 px-4 bg-green-600 text-white font-bold rounded-xl hover:bg-green-700 transition disabled:opacity-50 flex items-center justify-center">
+                            <svg class="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"></path></svg>
+                            Generate Challenges
+                        </button>
+
+                        <div id="actions-output" class="pt-4 border-t mt-4 hidden">
+                            <div id="actions-loading" class="text-center text-green-600 hidden">
+                                <svg class="animate-spin h-5 w-5 text-green-500 mx-auto" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>
+                                Generating personalized tips...
+                            </div>
+                            <div id="actions-result" class="space-y-4">
+                                <!-- LLM generated list will go here -->
+                            </div>
+                            <div id="actions-sources" class="text-xs text-gray-400 mt-4 pt-2 border-t">
+                                <!-- Sources will go here -->
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Existing Curbside Pickup Placeholder -->
+                    <div class="bg-white p-6 rounded-2xl shadow-lg border-t-4 border-blue-500">
+                        <h3 class="text-xl font-semibold text-gray-700 mb-2">Schedule Curbside Pickup</h3>
+                        <p class="text-gray-500">Use this section to book a special recycling or bulk item pickup.</p>
+                        <button class="mt-4 py-2 px-4 bg-blue-600 text-white rounded-xl hover:bg-blue-700 transition">Request Pickup</button>
+                    </div>
+                </div>
+            </div>
+        </main>
+        
+        <!-- Mobile Bottom Navigation (Visible on screens < lg) -->
+        <footer id="mobile-nav" class="fixed bottom-0 left-0 right-0 lg:hidden bg-white shadow-2xl border-t border-gray-200 z-50">
+            <div class="flex justify-around items-center h-16 max-w-full mx-auto">
+                
+                <!-- Dashboard Button -->
+                <button id="nav-mobile-dashboard" class="nav-item-mobile flex flex-col items-center justify-center p-1 w-1/4 text-sm text-gray-600 hover:text-green-600">
+                    <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0h6"></path></svg>
+                    <span class="mt-1">Dashboard</span>
+                </button>
+                
+                <!-- Waste Data Button -->
+                <button id="nav-mobile-waste-data" class="nav-item-mobile flex flex-col items-center justify-center p-1 w-1/4 text-sm text-gray-600 hover:text-green-600">
+                    <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002-2v-6a2 2 0 012-2h2a2 2 0 012 2v6a2 2 0 002 2m-6 0h6"></path></svg>
+                    <span class="mt-1">Goals</span>
+                </button>
+                
+                <!-- Services Button -->
+                <button id="nav-mobile-services" class="nav-item-mobile flex flex-col items-center justify-center p-1 w-1/4 text-sm text-gray-600 hover:text-green-600">
+                    <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+                    <span class="mt-1">Services</span>
+                </button>
+                
+                <!-- Logout Button -->
+                <button id="nav-logout-mobile" class="nav-item-mobile flex flex-col items-center justify-center p-1 w-1/4 text-sm text-red-600 hover:text-red-800" onclick="document.getElementById('nav-logout').click()">
+                    <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"></path></svg>
+                    <span class="mt-1">Logout</span>
+                </button>
+            </div>
+        </footer>
+    </div>
+</body>
+</html>
